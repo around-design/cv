@@ -494,6 +494,15 @@ h2.side-quests-title {
     .side-quests-line path { stroke-width: 3px; }
 }
 
+/* Контейнер упирается в 1900px (поля страницы по 60px, порог 2020).
+   Колонка героя шире текста, и автополя оставляют его по центру. */
+@media (min-width: 2020px) {
+    h1 {
+        margin-left: auto;
+        margin-right: 0;
+    }
+}
+
 @media (max-width: 1399px) {
     .footer-bio { max-width: 600px; }
     .project-right { padding-top: 7px; }
