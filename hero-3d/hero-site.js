@@ -201,8 +201,33 @@ function onMove(e) {
     driveMouseYaw(e);
 }
 
+function holdOn() {
+    document.documentElement.classList.add("hero-hold");
+}
+
+function holdOff() {
+    document.documentElement.classList.remove("hero-hold");
+    const sel = window.getSelection && window.getSelection();
+    if (sel && sel.rangeCount && !sel.isCollapsed) sel.removeAllRanges();
+}
+
+function onSelectStart(e) {
+    if (heldId !== null) e.preventDefault();
+}
+
+let clearingSelection = false;
+function onSelectionChange() {
+    if (clearingSelection || heldId === null) return;
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || !sel.rangeCount) return;
+    clearingSelection = true;
+    sel.removeAllRanges();
+    clearingSelection = false;
+}
+
 function onLeave() {
     heldId = null;
+    holdOff();
     drag = null;
     anchor = null;
     yaw = 0;
@@ -220,6 +245,7 @@ function onDown(e) {
     if (heldId !== null) return;
     heldId = e.pointerId;
     drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, axis: null, anchorX: null };
+    holdOn();
     hero.setLineHover(true);
 }
 
@@ -249,6 +275,7 @@ function onDragMove(e) {
 function onUp(e) {
     if (heldId !== null && e.pointerId === heldId) {
         heldId = null;
+        holdOff();
         if (hero) hero.setLineHover(false);
     }
     if (!drag || drag.id !== e.pointerId) return;
@@ -278,8 +305,11 @@ function unbindMobile() {
     window.removeEventListener("pointercancel", onUp);
     box.removeEventListener("contextmenu", onContextMenu);
     box.removeEventListener("touchmove", onTouchMove, { capture: true });
+    document.removeEventListener("selectstart", onSelectStart);
+    document.removeEventListener("selectionchange", onSelectionChange);
     mobileOn = false;
     drag = null;
+    holdOff();
 }
 
 function bindMobile() {
@@ -290,6 +320,8 @@ function bindMobile() {
     window.addEventListener("pointercancel", onUp, { passive: true });
     box.addEventListener("contextmenu", onContextMenu);
     box.addEventListener("touchmove", onTouchMove, { passive: false, capture: true });
+    document.addEventListener("selectstart", onSelectStart);
+    document.addEventListener("selectionchange", onSelectionChange);
     mobileOn = true;
     updatePitch();
     apply();

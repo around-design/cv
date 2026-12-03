@@ -185,6 +185,15 @@ h1 {
 
 .hero-3d svg.hero-scene-mobile { display: none; }
 
+/* Пока палец лежит на мобильном рисунке, страница не выделяется.
+   Неподвижное касание иначе выделяет картинку и соседний текст. */
+html.hero-hold,
+html.hero-hold * {
+    -webkit-touch-callout: none !important;
+    -webkit-user-select: none !important;
+    user-select: none !important;
+}
+
 /* --- ПРОЦЕСС (3 ШАГА) --- */
 .process {
     display: grid;
@@ -649,6 +658,13 @@ h2.side-quests-title {
         pointer-events: auto;
         touch-action: pan-y;
         -webkit-touch-callout: none;
+        -webkit-user-select: none;
+        user-select: none;
+    }
+    .hero-3d,
+    .hero-3d * {
+        -webkit-touch-callout: none;
+        -webkit-user-select: none;
         user-select: none;
     }
     .hero-3d svg.hero-scene-desktop { display: none; }
