@@ -578,10 +578,20 @@ function lineShape(layout, zs) {
     const cubics = new Float32Array(src.length * 9);
     let i0 = 0;
     let w = 0;
-    for (const c of src) {
+    let runoutCubic = src.length - 1;
+    let runoutU = 0;
+    let marked = false;
+    for (let k = 0; k < src.length; k++) {
+        const c = src[k];
         const a = advanceTo(stroke, i0, c[0], c[1], layout.step);
         const b = advanceTo(stroke, a, c[6], c[7], layout.step);
         i0 = b;
+        if (!marked && b >= layout.runoutFrom) {
+            runoutCubic = k;
+            const span = b - a;
+            runoutU = span <= 0 ? 0 : Math.min(1, Math.max(0, (layout.runoutFrom - a) / span));
+            marked = true;
+        }
         const z0 = zs[a];
         const z3 = zs[b];
         const span = b - a;
@@ -600,7 +610,7 @@ function lineShape(layout, zs) {
         cubics[w + 8] = p3[2];
         w += 9;
     }
-    return { start, cubics, n: src.length };
+    return { start, cubics, n: src.length, runoutCubic, runoutU };
 }
 
 // Everything the renderer needs, in scene coordinates: one cubic stroke, one black
@@ -623,5 +633,15 @@ export function buildShape() {
     ];
     const deskR = starLayout(GEOMS.desktop).starR;
     const thick = params.starThick * (layout.starR / deskR);
-    return { line, star: starShape(layout, params.starDepth, thick), faces };
+    const fx = v.nose[0] - v.tailBottom[0];
+    const fy = v.nose[1] - v.tailBottom[1];
+    const fz = v.nose[2] - v.tailBottom[2];
+    const fl = Math.hypot(fx, fy, fz) || 1;
+    // Nose direction in scene space. At rest its screen projection points right and up.
+    const flight = {
+        nose: v.nose,
+        tail: v.tailBottom,
+        dir: [fx / fl, fy / fl, fz / fl],
+    };
+    return { line, star: starShape(layout, params.starDepth, thick), faces, flight };
 }

@@ -1,7 +1,8 @@
 // Puts the hero scene into the divider of the page, in place of the flat drawing.
-// On a wide screen the cursor turns the scene. On a phone the page scroll tips
-// it, and a horizontal finger on the drawing yaws it the same way as hover.
-import { mountHero, params } from "./hero-scene.js?v=12";
+// On a wide screen the cursor turns the scene and, while it is over the drawing,
+// plays the line colour. On a phone the page scroll tips the scene, a horizontal
+// finger yaws it, and holding a finger on the drawing plays the same colour.
+import { mountHero, params } from "./hero-scene.js?v=34";
 
 const box = document.getElementById("hero-3d");
 const divider = box && box.closest(".divider");
@@ -24,6 +25,8 @@ function start() {
     if (hero || !box || !divider) return;
     try {
         hero = mountHero({ mount: box, padX: PAD_X, padY: PAD_Y, variant: variant() });
+        hero.setLineTiming(LINE_COLOR_MS, LINE_COLOR_BACK_MS);
+        hero.useLineColor(!calm.matches);
         box.hidden = false;
         divider.classList.add("hero-3d-on");
         bindInput();
@@ -51,10 +54,15 @@ function syncLayout() {
     }
     anchor = null;
     drag = null;
+    heldId = null;
     yaw = 0;
     pitch = 0;
+    hero.useLineColor(false);
     hero.setVariant(variant());
     hero.front();
+    hero.setLineTiming(LINE_COLOR_MS, LINE_COLOR_BACK_MS);
+    hero.useLineColor(!calm.matches);
+    hero.setLineHover(false);
     bindInput();
 }
 
@@ -67,6 +75,9 @@ const GAIN = 0.45;
 const MOBILE_GAIN = 0.75;
 const FOLLOW_DESKTOP = 14;
 const FOLLOW_MOBILE = 20;
+// Colour travels from the star to the dart, then the whole run fades back to ink.
+const LINE_COLOR_MS = 2000;
+const LINE_COLOR_BACK_MS = 500;
 // Full follow range over one drawing-height of scroll.
 const SCROLL_GAIN = 1;
 const LOCK = 10;
@@ -76,6 +87,7 @@ let yaw = 0;
 let pitch = 0;
 let returning = false;
 let drag = null;
+let heldId = null;
 let mobileOn = false;
 
 function clamp(v, a, b) {
@@ -176,6 +188,9 @@ function driveMouseYaw(e) {
 function onMove(e) {
     if (!hero || !params.followOn) return;
     if (wide.matches) {
+        // No pointer sample at load: a cursor already resting on the line waits
+        // for the first move, then the colour runs even if the cursor stops.
+        hero.setLineHover(overBox(e, boxRect()));
         driveHover(e);
         return;
     }
@@ -187,10 +202,13 @@ function onMove(e) {
 }
 
 function onLeave() {
+    heldId = null;
+    drag = null;
     anchor = null;
     yaw = 0;
     if (wide.matches) pitch = 0;
     else updatePitch();
+    if (hero) hero.setLineHover(false);
     apply(true);
 }
 
@@ -199,11 +217,15 @@ function onDown(e) {
     if (e.pointerType !== "touch" && e.pointerType !== "pen") return;
     const r = boxRect();
     if (!overBox(e, r)) return;
+    if (heldId !== null) return;
+    heldId = e.pointerId;
     drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, axis: null, anchorX: null };
+    hero.setLineHover(true);
 }
 
 function onDragMove(e) {
     if (!drag || drag.id !== e.pointerId) return;
+    if (heldId === e.pointerId) hero.setLineHover(overBox(e, boxRect()));
     const dx = e.clientX - drag.x0;
     const dy = e.clientY - drag.y0;
     if (!drag.axis) {
@@ -225,6 +247,10 @@ function onDragMove(e) {
 }
 
 function onUp(e) {
+    if (heldId !== null && e.pointerId === heldId) {
+        heldId = null;
+        if (hero) hero.setLineHover(false);
+    }
     if (!drag || drag.id !== e.pointerId) return;
     const yawing = drag.axis === "x";
     drag = null;
@@ -240,12 +266,17 @@ function onTouchMove(e) {
     e.preventDefault();
 }
 
+function onContextMenu(e) {
+    if (!wide.matches) e.preventDefault();
+}
+
 function unbindMobile() {
     if (!mobileOn) return;
     window.removeEventListener("scroll", onScroll);
     window.removeEventListener("pointerdown", onDown);
     window.removeEventListener("pointerup", onUp);
     window.removeEventListener("pointercancel", onUp);
+    box.removeEventListener("contextmenu", onContextMenu);
     box.removeEventListener("touchmove", onTouchMove, { capture: true });
     mobileOn = false;
     drag = null;
@@ -257,6 +288,7 @@ function bindMobile() {
     window.addEventListener("pointerdown", onDown, { passive: true });
     window.addEventListener("pointerup", onUp, { passive: true });
     window.addEventListener("pointercancel", onUp, { passive: true });
+    box.addEventListener("contextmenu", onContextMenu);
     box.addEventListener("touchmove", onTouchMove, { passive: false, capture: true });
     mobileOn = true;
     updatePitch();
@@ -281,6 +313,10 @@ if (box && divider) {
     calm.addEventListener("change", () => {
         params.followOn = !calm.matches;
         if (hero && calm.matches) hero.front();
+        if (hero) {
+            hero.useLineColor(!calm.matches);
+            hero.setLineHover(false);
+        }
         yaw = 0;
         pitch = 0;
         anchor = null;

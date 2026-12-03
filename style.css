@@ -648,6 +648,8 @@ h2.side-quests-title {
         position: static;
         pointer-events: auto;
         touch-action: pan-y;
+        -webkit-touch-callout: none;
+        user-select: none;
     }
     .hero-3d svg.hero-scene-desktop { display: none; }
     .hero-3d svg.hero-scene-mobile { display: block; }
