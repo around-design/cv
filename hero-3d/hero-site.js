@@ -2,7 +2,7 @@
 // On a wide screen the cursor turns the scene and, while it is over the drawing,
 // plays the line colour. On a phone the page scroll tips the scene, a horizontal
 // finger yaws it, and holding a finger on the drawing plays the same colour.
-import { mountHero, params } from "./hero-scene.js?v=34";
+import { mountHero, params } from "./hero-scene.js?v=39";
 
 const box = document.getElementById("hero-3d");
 const divider = box && box.closest(".divider");

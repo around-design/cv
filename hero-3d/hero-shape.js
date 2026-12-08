@@ -622,7 +622,10 @@ export function buildShape() {
     const line = lineShape(layout, zs);
     // Each face is drawn as a stroked triangle, and the three sides of these four
     // happen to be exactly the nine folds of the dart — so the creases come for
-    // free, and a nearer face hides the ones behind it.
+    // free, and a nearer face hides the ones behind it. At rest the inner valley
+    // wall is the dark centre fold, the other body half is its lighter underside,
+    // and the two wings are the pale top. That stays true across the tilt the
+    // cursor can give the scene.
     const faces = [
         // Two halves of the folded body, meeting along the crease as a valley.
         [v.nose, v.tailBottom, v.rootL],
@@ -631,6 +634,7 @@ export function buildShape() {
         [v.nose, v.rootL, v.tipL],
         [v.nose, v.tipR, v.rootR],
     ];
+    const faceKinds = ["crease", "keel", "wing", "wing"];
     const deskR = starLayout(GEOMS.desktop).starR;
     const thick = params.starThick * (layout.starR / deskR);
     const fx = v.nose[0] - v.tailBottom[0];
@@ -643,5 +647,5 @@ export function buildShape() {
         tail: v.tailBottom,
         dir: [fx / fl, fy / fl, fz / fl],
     };
-    return { line, star: starShape(layout, params.starDepth, thick), faces, flight };
+    return { line, star: starShape(layout, params.starDepth, thick), faces, faceKinds, flight };
 }

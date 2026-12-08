@@ -1,7 +1,7 @@
 // Draws the hero shape as an SVG: the scene is line art with a handful of flat
 // faces, so projecting it by hand every frame is cheaper than an engine, and the
 // page gets the drawing in a couple of kilobytes instead of a megabyte.
-import { params, buildShape, W, H, setVariant as applyVariant, lineWidth } from "./hero-shape.js?v=9";
+import { params, buildShape, W, H, setVariant as applyVariant, lineWidth } from "./hero-shape.js?v=10";
 
 export { params };
 
@@ -99,8 +99,9 @@ function scenePaths(shape, ax, ay, turn) {
         );
     }
 
+    const kinds = shape.faceKinds;
     const faces = shape.faces
-        .map((face) => {
+        .map((face, i) => {
             let depth = 0;
             let out = "";
             for (let v = 0; v < 3; v++) {
@@ -112,7 +113,7 @@ function scenePaths(shape, ax, ay, turn) {
                     " " +
                     round(yx * x + yy * y + yz * z);
             }
-            return { depth, d: out + "Z" };
+            return { depth, d: out + "Z", kind: kinds ? kinds[i] : "wing" };
         })
         .sort((a, b) => a.depth - b.depth);
 
@@ -137,8 +138,9 @@ function strokeAttrs(width) {
 // drawn over an earlier one where they cross. The colours are the reference
 // ribbon: red at the star, then orange, yellow, green, cyan and blue, purple
 // at the dart. While the colour is showing the line is WASH_WIDTH times the
-// black stroke, and it thins back as the colour fades. The dart keeps that
-// stroke's width. On the straight run into the dart the same hue lightens toward white.
+// black stroke, and it thins back as the colour fades. The dart keeps its own
+// stroke until the run arrives, then the stroke thins and the faces become paper
+// in the last hue. On the straight run into the dart the same hue lightens toward white.
 // Next to the star the same hue darkens, so the line separates from the star.
 // Coloured stroke over the black one, at full strength. It was six; eight is the
 // next step up and still leaves the coil readable.
@@ -158,6 +160,19 @@ const RUN_WHITE = 0.93;
 const NEAR_SHADE = 0.42;
 const NEAR_PX = 60;
 const NEAR_UNITS = 240;
+// How the dart turns into paper once the colour arrives. `tone` is how far the
+// last hue mixes into white; `keep` is how much of that chroma survives, so the
+// planes stay a pale sheet rather than a painted facet. Wings are barely off
+// the page, the outer underside of the fold is darker, the inner crease darker
+// still. The outline thins into a soft crease over PAPER_MS. The turn starts
+// PAPER_EARLY before the colour reaches the nose, and the dart stays put until
+// that turn is finished, then it flies.
+const PAPER_MS = 240;
+const PAPER_EARLY = 300;
+const PAPER_TONE = { wing: 0.1, keel: 0.26, crease: 0.48, edge: 0.64 };
+const PAPER_KEEP = { wing: 0.72, keel: 0.55, crease: 0.4, edge: 0.34 };
+const INK_RGB = [0x24, 0x22, 0x1f];
+const PAPER_RGB = [255, 255, 255];
 export const WASH_STOPS = [
     [0, 0xe73424],
     [0.052, 0xe74a26],
@@ -188,6 +203,20 @@ function washChannel(hex) {
 function washHex(r, g, b) {
     const h = (v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, "0");
     return "#" + h(r) + h(g) + h(b);
+}
+
+function paperTone(tint, kind) {
+    const tone = PAPER_TONE[kind] || PAPER_TONE.wing;
+    const keep = PAPER_KEEP[kind] || PAPER_KEEP.wing;
+    const raw0 = 255 + (tint[0] - 255) * tone;
+    const raw1 = 255 + (tint[1] - 255) * tone;
+    const raw2 = 255 + (tint[2] - 255) * tone;
+    const y = raw0 * 0.3 + raw1 * 0.59 + raw2 * 0.11;
+    return [y + (raw0 - y) * keep, y + (raw1 - y) * keep, y + (raw2 - y) * keep];
+}
+
+function mixRGB(a, b, t) {
+    return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 }
 
 function washInk(rgb, ink) {
@@ -576,8 +605,11 @@ export function mountHero({
     function restoreMarks() {
         if (starPath.getAttribute("fill") !== INK) starPath.setAttribute("fill", INK);
         if (starCore.getAttribute("fill") !== INK) starCore.setAttribute("fill", INK);
+        const sw = String(lineWidth());
         for (const face of facePaths) {
             if (face.getAttribute("stroke") !== INK) face.setAttribute("stroke", INK);
+            if (face.getAttribute("fill") !== PAPER) face.setAttribute("fill", PAPER);
+            if (face.getAttribute("stroke-width") !== sw) face.setAttribute("stroke-width", sw);
         }
     }
 
@@ -626,9 +658,24 @@ export function mountHero({
         const starFill = washInk(edgeColor(false), ink);
         if (starPath.getAttribute("fill") !== starFill) starPath.setAttribute("fill", starFill);
         if (starCore.getAttribute("fill") !== starFill) starCore.setAttribute("fill", starFill);
-        const planeStroke = reveal >= 1 ? washInk(edgeColor(true), ink) : INK;
+        // The dart stays the line drawing until the run arrives, then each face
+        // eases into its paper tone. The stroke thins with that, so the outline
+        // becomes the crease instead of a coloured icon.
+        const p = paper;
+        const tint = edgeColor(true);
+        const sw = String(Math.round(lineWidth() * (1 - 0.72 * p) * 100) / 100);
         for (const face of facePaths) {
-            if (face.getAttribute("stroke") !== planeStroke) face.setAttribute("stroke", planeStroke);
+            const kind = face.getAttribute("data-kind") || "wing";
+            const fillRGB = mixRGB(PAPER_RGB, paperTone(tint, kind), p);
+            const fill = washHex(fillRGB[0], fillRGB[1], fillRGB[2]);
+            // A step darker than the face, so the crease reads and the outline
+            // stays paper instead of turning back into ink.
+            const edgeKind = kind === "crease" ? "edge" : kind === "keel" ? "crease" : "keel";
+            const edge = mixRGB(INK_RGB, paperTone(tint, edgeKind), p);
+            const stroke = washHex(edge[0], edge[1], edge[2]);
+            if (face.getAttribute("fill") !== fill) face.setAttribute("fill", fill);
+            if (face.getAttribute("stroke") !== stroke) face.setAttribute("stroke", stroke);
+            if (face.getAttribute("stroke-width") !== sw) face.setAttribute("stroke-width", sw);
         }
     }
 
@@ -638,7 +685,8 @@ export function mountHero({
             return;
         }
         // The star takes the first colour as soon as the cursor is over the
-        // drawing. The dart takes the last colour only once the run has arrived.
+        // drawing. The dart turns to paper just before the run arrives, and
+        // only leaves once that turn is finished.
         paintMarks();
         if (reveal <= 0) {
             if (washGroup) {
@@ -707,7 +755,32 @@ export function mountHero({
                 changed = true;
             }
         }
+        if (stepPaper(now)) changed = true;
         return changed;
+    }
+
+    // 0 is the black-and-white dart, 1 is the paper one. The turn begins
+    // PAPER_EARLY before the line arrives, and eases back when the cursor leaves.
+    let paper = 0;
+    let paperFrom = 0;
+    let paperTo = 0;
+    let paperAt = 0;
+    function stepPaper(now) {
+        const gate = 1 - Math.min(0.5, PAPER_EARLY / Math.max(1, revealMs));
+        const aim = hover && reveal >= gate ? 1 : 0;
+        if (aim !== paperTo) {
+            paperFrom = paper;
+            paperTo = aim;
+            paperAt = now;
+        }
+        if (paper === paperTo) return false;
+        const dur = paperTo > paperFrom ? PAPER_MS : fadeMs;
+        const u = Math.max(0, Math.min(1, (now - paperAt) / dur));
+        const s = u * u * (3 - 2 * u);
+        const next = u >= 1 ? paperTo : paperFrom + (paperTo - paperFrom) * s;
+        if (next === paper) return false;
+        paper = next;
+        return true;
     }
 
     // Either layout. Turning it off drops any colour immediately: the narrow
@@ -720,6 +793,9 @@ export function mountHero({
         ink = 0;
         inkTo = 0;
         inkFrom = 0;
+        paper = 0;
+        paperFrom = 0;
+        paperTo = 0;
         parkDart();
         dropWash();
     }
@@ -809,7 +885,13 @@ export function mountHero({
         starCore.setAttribute("cy", drawn.core.cy);
         // While the dart is flying its picture stays as it was at takeoff, so the
         // tilt easing under it cannot rock the flight.
-        if (!launched) drawn.faces.forEach((face, i) => facePaths[i].setAttribute("d", face.d));
+        if (!launched) {
+            drawn.faces.forEach((face, i) => {
+                const node = facePaths[i];
+                node.setAttribute("d", face.d);
+                if (node.getAttribute("data-kind") !== face.kind) node.setAttribute("data-kind", face.kind);
+            });
+        }
         paintWash();
     }
 
@@ -1091,7 +1173,7 @@ export function mountHero({
             fadeIn(now);
             return true;
         }
-        if (!launched && hover && reveal >= 1 && ink > 0.98) {
+        if (!launched && hover && ink > 0.98 && paper >= 0.999) {
             launched = true;
             flown = false;
             launchAt = now;
